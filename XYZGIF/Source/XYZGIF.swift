@@ -20,6 +20,7 @@ import PhotosUI                      //LivePhoto使用的依赖库
 import XYZPathKit
 import XYZTimeKit
 
+@MainActor
 public class XYZGIF: NSObject {
     public static var CurrentGIFToVideo = XYZGIF()
     
@@ -51,26 +52,11 @@ public class XYZGIF: NSObject {
     
     
     //成批量生成
-    public func createVideo(DataURL:URL,ToURL:URL? = nil,completion:@escaping ()->Void) -> Bool{
-        if let data = try? Data(contentsOf: DataURL){
-            if let ToURL = ToURL{
-                GIFToMP4(data: data)?.convertAndExport(to: ToURL, completion: {
-                    completion()
-                    
-                })
-            }else{
-                
-                
-                let tempUrl = userDocument + "\(XYZTime.NowString).mp4"
-                GIFToMP4(data: data)?.convertAndExport(to: tempUrl.url, completion: {
-                    completion()
-                })
-                
-            }
-            return true
-        }else{
-            return false
-        }
+    public func createVideo(DataURL:URL,ToURL:URL? = nil,completion:@escaping @MainActor ()->Void) -> Bool{
+        guard let data = try? Data(contentsOf: DataURL),
+              let converter = GIFToMP4(data: data) else { return false }
+        let destination = ToURL ?? (userDocument + "\(XYZTime.NowString).mp4").url
+        return converter.convertAndExport(to: destination, completion: completion)
     }
     
     

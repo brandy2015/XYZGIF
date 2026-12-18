@@ -21,3 +21,6 @@ Easy way in Swift
 ``` ruby
 pod 'XYZGIF'
 ```
+
+## SwiftPM / SPM
+iOS/iPadOS 18+、Swift 6。Xcode 添加 https://github.com/brandy2015/XYZGIF.git，选择 `spm-ios18` 分支和 `XYZGIF` 产品。安装示例及测试范围见 [SPM_SUPPORT.md](SPM_SUPPORT.md)。

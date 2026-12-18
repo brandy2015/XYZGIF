@@ -30,7 +30,8 @@ class GIFToMP4 {
         self.gif = gif
     }
     
-    private func prepare() {
+    private func prepare() -> Bool {
+        guard videoSize.width > 0, videoSize.height > 0 else { return false }
         
         try? FileManager.default.removeItem(at: outputURL)
 
@@ -46,18 +47,22 @@ class GIFToMP4 {
             kCVPixelBufferHeightKey as String: NSNumber(value: Float(videoSize.height))
         ]
         
-        videoWriter = try! AVAssetWriter(outputURL: outputURL, fileType: AVFileType.mp4)
+        guard let writer = try? AVAssetWriter(outputURL: outputURL, fileType: .mp4) else { return false }
+        videoWriter = writer
         videoWriterInput = AVAssetWriterInput(mediaType: AVMediaType.video, outputSettings: avOutputSettings)
+        guard writer.canAdd(videoWriterInput) else { return false }
         videoWriter.add(videoWriterInput)
         
         pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoWriterInput, sourcePixelBufferAttributes: sourcePixelBufferAttributesDictionary)
-        videoWriter.startWriting()
+        guard videoWriter.startWriting() else { return false }
         videoWriter.startSession(atSourceTime: CMTime.zero)
+        return true
     }
     
-    func convertAndExport(to url :URL , completion: @escaping () -> Void ) {
+    @discardableResult
+    func convertAndExport(to url :URL , completion: @escaping @MainActor () -> Void ) -> Bool {
         outputURL = url
-        prepare()
+        guard prepare() else { return false }
 
         var index = 0
         var delay = 0.0 - gif.frameDurations[0]
@@ -71,23 +76,24 @@ class GIFToMP4 {
                     break
                 }
                 
-                if let cgImage = self.gif.getFrame(at: index) {
-                    let frameDuration = self.gif.frameDurations[index]
-                    delay += Double(frameDuration)
-                    let presentationTime = CMTime(seconds: delay, preferredTimescale: 600)
-                    let result = self.addImage(image: UIImage(cgImage: cgImage), withPresentationTime: presentationTime)
-                    if result == false {
-                        fatalError("addImage() failed")
-                    } else {
-                        index += 1
-                    }
-                } 
+                guard let cgImage = self.gif.getFrame(at: index) else {
+                    self.videoWriter.cancelWriting()
+                    return
+                }
+                delay += self.gif.frameDurations[index]
+                let presentationTime = CMTime(seconds: delay, preferredTimescale: 600)
+                guard self.addImage(image: UIImage(cgImage: cgImage), withPresentationTime: presentationTime) else {
+                    self.videoWriter.cancelWriting()
+                    return
+                }
+                index += 1
             }
             
             if isFinished {
                 self.videoWriterInput.markAsFinished()
                 self.videoWriter.finishWriting() {
-                    DispatchQueue.main.async {
+                    guard self.videoWriter.status == .completed else { return }
+                    Task { @MainActor in
                         completion()
                     }
                 }
@@ -95,6 +101,7 @@ class GIFToMP4 {
                 // Fall through. The closure will be called again when the writer is ready.
             }
         }
+        return true
     }
     
     func addImage(image: UIImage, withPresentationTime presentationTime: CMTime) -> Bool {
@@ -152,10 +159,9 @@ class GIF {
     private(set) var frames: [CGImage?]!
     private(set) lazy var frameDurations = [TimeInterval]()
     var size : CGSize {
-        guard let f = frames.first, let cgImage = f else { return .zero }
+        guard let cgImage = getFrame(at: 0) else { return .zero }
         return CGSize(width: cgImage.width, height: cgImage.height)
     }
-    private lazy var getFrameQueue: DispatchQueue = DispatchQueue(label: "gif.frame.queue", qos: .userInteractive)
 
 
     init?(data: Data) {
@@ -164,15 +170,14 @@ class GIF {
         }
         self.imageSource = imgSource
         let imgCount = CGImageSourceGetCount(imageSource)
+        guard imgCount > 0 else { return nil }
         frames = [CGImage?](repeating: nil, count: imgCount)
         for i in 0..<imgCount {
             let delay = getGIFFrameDuration(imgSource: imageSource, index: i)
             frameDurations.append(delay)
             duration += delay
 
-            getFrameQueue.async { [unowned self] in
-                self.frames[i] = CGImageSourceCreateImageAtIndex(self.imageSource, i, nil)
-            }
+
         }
     }
 
